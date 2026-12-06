@@ -1,180 +1,151 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { BrandHeader, Card, Page, PageHeading } from '@/components/spamcheck-ui';
+import { useAppLanguage } from '@/context/app-language';
+import { useAppTheme } from '@/context/app-theme';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
-  const theme = useTheme();
+const scamGuides = [
+  {
+    title: 'Phishing links',
+    category: 'LINKS & ACCOUNTS',
+    summary: 'A message asks you to sign in, reset a password or confirm account details.',
+    redFlags: ['A shortened or misspelled web address', 'A login request you didn’t expect'],
+    nextStep: 'Open the organisation’s official app or type its website address yourself.',
+  },
+  {
+    title: 'Fake delivery alerts',
+    category: 'DELIVERY',
+    summary: 'A parcel notice says a small fee or address update is needed to release a delivery.',
+    redFlags: ['An unexpected fee', 'A link to “reschedule” or “track” a parcel'],
+    nextStep: 'Check tracking in the delivery company’s official app using your order number.',
+  },
+  {
+    title: 'Bank impersonation',
+    category: 'MONEY & BANKING',
+    summary: 'Someone claims there is suspicious activity and pressures you to act quickly.',
+    redFlags: ['Requests for a PIN, password or one-time code', 'Pressure to move money'],
+    nextStep: 'Call the number on your bank card. Never use a number in the message.',
+  },
+  {
+    title: 'Prize & giveaway scams',
+    category: 'PRIZES',
+    summary: 'You’re told you won a prize you never entered to win, but must pay or share details.',
+    redFlags: ['A fee to claim a prize', 'Requests for personal or payment information'],
+    nextStep: 'Don’t pay to claim an unexpected prize. Verify the promotion on the brand’s site.',
+  },
+  {
+    title: 'Job & payment scams',
+    category: 'WORK & PAYMENTS',
+    summary: 'An offer promises easy money or asks you to pay upfront to start work.',
+    redFlags: ['Upfront fees or gift-card payments', 'Unusually high pay for little work'],
+    nextStep: 'Research the employer independently and avoid sending money to get a job.',
+  },
+];
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+export default function ExploreScreen() {
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const { colors } = useAppTheme();
+  const { t, locale } = useAppLanguage();
+  const filteredGuides = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase(locale);
+    if (!term) return scamGuides;
+    return scamGuides.filter((guide) =>
+      [guide.title, guide.category, guide.summary, ...guide.redFlags, guide.nextStep].some((value) =>
+        t(value).toLocaleLowerCase(locale).includes(term),
+      ),
+    );
+  }, [locale, query, t]);
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+    <Page>
+      <BrandHeader />
+      <PageHeading
+        eyebrow={t('SCAM GUIDE')}
+        title={t('Know what to look for.')}
+        subtitle={t('Explore common scam patterns and simple steps to protect yourself.')}
+      />
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
+      <TextInput
+        accessibilityLabel={t('Search scam guides')}
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t('Search scam types…')}
+        placeholderTextColor={colors.muted}
+        style={[
+          styles.searchInput,
+          { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      />
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
-
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+      <View style={styles.guideList}>
+        {filteredGuides.map((guide) => {
+          const isExpanded = expanded === guide.title;
+          return (
+            <Card key={guide.title} style={styles.guideCard}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isExpanded }}
+                onPress={() => setExpanded(isExpanded ? null : guide.title)}
+                style={styles.guideTop}>
+                <View style={[styles.guideIcon, { backgroundColor: colors.primarySoft }]}>
+                  <Text style={[styles.guideIconText, { color: colors.primary }]}>
+                    {t(guide.title).charAt(0)}
+                  </Text>
+                </View>
+                <View style={styles.guideMain}>
+                  <Text style={[styles.category, { color: colors.primary }]}>{t(guide.category)}</Text>
+                  <Text style={[styles.guideTitle, { color: colors.text }]}>{t(guide.title)}</Text>
+                </View>
+                <Text style={[styles.expandIcon, { color: colors.muted }]}>{isExpanded ? '−' : '+'}</Text>
+              </Pressable>
+              <Text style={[styles.summary, { color: colors.muted }]}>{t(guide.summary)}</Text>
+              {isExpanded && (
+                <View style={[styles.details, { borderTopColor: colors.border }]}>
+                  <Text style={[styles.detailLabel, { color: colors.text }]}>{t('Watch for')}</Text>
+                  {guide.redFlags.map((flag) => (
+                    <Text key={flag} style={[styles.detailText, { color: colors.muted }]}>
+                      •  {t(flag)}
+                    </Text>
+                  ))}
+                  <Text style={[styles.detailLabel, { color: colors.text, marginTop: 4 }]}>
+                    {t('Safer next step')}
+                  </Text>
+                  <Text style={[styles.detailText, { color: colors.muted }]}>{t(guide.nextStep)}</Text>
+                </View>
+              )}
+            </Card>
+          );
+        })}
+        {filteredGuides.length === 0 && (
+          <Card style={styles.noResults}>
+            <Text style={[styles.noResultsTitle, { color: colors.text }]}>{t('No guides found')}</Text>
+            <Text style={[styles.summary, { color: colors.muted }]}>
+              {t('Try a different search, or browse all common scam types.')}
+            </Text>
+          </Card>
+        )}
+      </View>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
-    flex: 1,
-  },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
-    width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
-  },
+  searchInput: { minHeight: 48, borderWidth: 1, borderRadius: 14, paddingHorizontal: 15, fontSize: 14 },
+  guideList: { gap: 11 },
+  guideCard: { padding: 15, gap: 12, borderRadius: 17 },
+  guideTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  guideIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  guideIconText: { fontSize: 17, fontWeight: '800' },
+  guideMain: { flex: 1, gap: 3 },
+  category: { fontSize: 9, fontWeight: '800', letterSpacing: 0.9 },
+  guideTitle: { fontSize: 15, fontWeight: '800' },
+  expandIcon: { fontSize: 22, fontWeight: '400', paddingHorizontal: 3 },
+  summary: { fontSize: 13, lineHeight: 19 },
+  details: { borderTopWidth: 1, paddingTop: 12, gap: 6 },
+  detailLabel: { fontSize: 12, fontWeight: '800' },
+  detailText: { fontSize: 12, lineHeight: 18 },
+  noResults: { alignItems: 'center', paddingVertical: 28 },
+  noResultsTitle: { fontSize: 15, fontWeight: '800' },
 });
