@@ -1,9 +1,14 @@
 """PhishGuard backend (Flask). Run:  python app.py"""
+import xml.etree.ElementTree as ET
+from urllib.error import URLError
+from urllib.request import urlopen
+
 from flask import Flask, jsonify, request
 from analyzer import analyze
 
 app = Flask(__name__)
 MAX_LEN = 2000
+IC3_FEED_URL = "https://www.ic3.gov/PSA/rss"
 
 
 @app.after_request
@@ -18,6 +23,25 @@ def add_cors(resp):
 @app.get("/health")
 def health():
     return jsonify(status="ok")
+
+
+@app.get("/alerts")
+def alerts_route():
+    try:
+        with urlopen(IC3_FEED_URL, timeout=5) as response:
+            root = ET.fromstring(response.read())
+    except (OSError, URLError, ET.ParseError) as error:
+        app.logger.warning("Unable to load the IC3 alert feed: %s", error)
+        return jsonify([])
+
+    alerts = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        date = (item.findtext("pubDate") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        if title and date and link:
+            alerts.append({"title": title, "date": date, "link": link})
+    return jsonify(alerts)
 
 
 @app.route("/analyze", methods=["POST", "OPTIONS"])

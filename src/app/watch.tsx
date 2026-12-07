@@ -8,6 +8,7 @@ import { BrandHeader, Card, Page, PageHeading } from '@/components/spamcheck-ui'
 import { useAppLanguage } from '@/context/app-language';
 import { useAppTheme } from '@/context/app-theme';
 import { scamAlerts } from '@/data/scam-alerts';
+import { getApiBaseUrl } from '@/utils/api';
 
 const IC3_FEED_URL = 'https://www.ic3.gov/PSA/rss';
 const FEED_REFRESH_INTERVAL = 15 * 60 * 1000;
@@ -16,8 +17,14 @@ type OfficialAlert = {
   id: string;
   title: string;
   publishedAt: string;
-  url: Href & string;
+  url?: Href & string;
 };
+
+const SAMPLE_ALERTS: OfficialAlert[] = [
+  { id: 'sample-1', title: 'Example: a delivery notice asks for an unexpected fee', publishedAt: 'Sample' },
+  { id: 'sample-2', title: 'Example: an account message demands an urgent password reset', publishedAt: 'Sample' },
+  { id: 'sample-3', title: 'Example: a prize message asks for payment before claiming', publishedAt: 'Sample' },
+];
 
 export default function ScamWatchScreen() {
   const { colors } = useAppTheme();
@@ -30,25 +37,39 @@ export default function ScamWatchScreen() {
     let active = true;
 
     const refreshFeed = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
       try {
-        const response = await fetch(IC3_FEED_URL, {
-          headers: { Accept: 'application/rss+xml' },
-        });
+        const response = await fetch(`${getApiBaseUrl()}/alerts`, { signal: controller.signal });
         if (!response.ok) {
-          throw new Error(`IC3 RSS returned HTTP ${response.status}`);
+          throw new Error(`Alerts returned HTTP ${response.status}`);
         }
 
-        const items = parseIC3Feed(await response.text());
+        const items = (await response.json()) as { title: string; date: string; link: string }[];
+        const liveAlerts = items
+          .flatMap((item) => {
+            if (!item.title || !item.date || !isIC3AlertUrl(item.link)) {
+              return [];
+            }
+            return [{ id: item.link, title: item.title, publishedAt: item.date, url: item.link }];
+          });
+        if (liveAlerts.length === 0) {
+          throw new Error('The alerts response contained no usable items.');
+        }
+
         if (active) {
-          setAlerts(items);
+          setAlerts(liveAlerts);
           setFeedStatus('live');
           setLastUpdated(new Date());
         }
       } catch (error) {
-        console.error('Unable to load the live IC3 alert feed.', error);
+        console.warn('Unable to load the live IC3 alert feed.', error);
         if (active) {
+          setAlerts(SAMPLE_ALERTS);
           setFeedStatus('error');
         }
+      } finally {
+        clearTimeout(timer);
       }
     };
 
@@ -91,9 +112,7 @@ export default function ScamWatchScreen() {
         )}
         {feedStatus === 'error' && (
           <Text accessibilityRole="alert" style={[styles.feedError, { color: colors.danger }]}>
-            {alerts.length > 0
-              ? t('Could not refresh. Showing the last alerts loaded.')
-              : t('Could not load the feed. A browser preview may block direct RSS access; open the official IC3 feed instead.')}
+            Live alerts unavailable right now. Showing saved alerts.
           </Text>
         )}
         <ExternalLink href={IC3_FEED_URL} asChild>
@@ -108,8 +127,12 @@ export default function ScamWatchScreen() {
         return (
           <Card key={alert.id} style={styles.alertCard}>
             <View style={styles.alertMeta}>
-              <Text style={[styles.category, { color: colors.primary }]}>{t('FBI / IC3 PUBLIC ALERT')}</Text>
-              <Text style={[styles.date, { color: colors.muted }]}>{formatDate(alert.publishedAt, locale, t)}</Text>
+              <Text style={[styles.category, { color: colors.primary }]}>
+                {alert.url ? t('FBI / IC3 PUBLIC ALERT') : 'SAMPLE ALERT'}
+              </Text>
+              <Text style={[styles.date, { color: colors.muted }]}>
+                {alert.url ? formatDate(alert.publishedAt, locale, t) : alert.publishedAt}
+              </Text>
             </View>
             <Text style={[styles.alertTitle, { color: colors.text }]}>{alert.title}</Text>
             {summary && (
@@ -121,11 +144,13 @@ export default function ScamWatchScreen() {
                 </View>
               </>
             )}
-            <ExternalLink href={alert.url} asChild>
-              <Pressable accessibilityRole="link" style={styles.readLink}>
-                <Text style={[styles.readLinkText, { color: colors.primary }]}>{t('Read the original alert  ↗')}</Text>
-              </Pressable>
-            </ExternalLink>
+            {alert.url && (
+              <ExternalLink href={alert.url} asChild>
+                <Pressable accessibilityRole="link" style={styles.readLink}>
+                  <Text style={[styles.readLinkText, { color: colors.primary }]}>{t('Read the original alert  ↗')}</Text>
+                </Pressable>
+              </ExternalLink>
+            )}
           </Card>
         );
       })}
@@ -154,61 +179,6 @@ export default function ScamWatchScreen() {
       </Text>
     </Page>
   );
-}
-
-function parseIC3Feed(xml: string): OfficialAlert[] {
-  const entries = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) ?? [];
-  const alerts: OfficialAlert[] = [];
-
-  for (const entry of entries) {
-    const title = readXmlTag(entry, 'title');
-    const url = readXmlTag(entry, 'link');
-    const publishedAt = readXmlTag(entry, 'pubDate');
-    if (!title || !publishedAt || !isIC3AlertUrl(url)) {
-      continue;
-    }
-
-    alerts.push({ id: url, title, publishedAt, url });
-  }
-
-  if (alerts.length === 0) {
-    throw new Error('The IC3 RSS feed contained no usable alerts.');
-  }
-  return alerts;
-}
-
-function readXmlTag(xml: string, tag: string) {
-  const match = xml.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
-  if (!match) {
-    return '';
-  }
-
-  const cdata = match[1].match(/^<!\[CDATA\[([\s\S]*)\]\]>$/);
-  const value = cdata ? cdata[1] : match[1];
-  return decodeXmlEntities(value.trim());
-}
-
-function decodeXmlEntities(value: string) {
-  return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (entity, code: string) => {
-    const namedEntities: Record<string, string> = {
-      amp: '&',
-      lt: '<',
-      gt: '>',
-      quot: '"',
-      apos: "'",
-    };
-    const normalizedCode = code.toLowerCase();
-    if (normalizedCode in namedEntities) {
-      return namedEntities[normalizedCode];
-    }
-
-    const codePoint = normalizedCode.startsWith('#x')
-      ? Number.parseInt(normalizedCode.slice(2), 16)
-      : Number.parseInt(normalizedCode.slice(1), 10);
-    return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
-      ? String.fromCodePoint(codePoint)
-      : entity;
-  });
 }
 
 function isIC3AlertUrl(value: string): value is Href & string {
