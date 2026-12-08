@@ -4,10 +4,13 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from flask import Flask, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
 from analyzer import analyze
+from pdf_check import check_pdf
 
 app = Flask(__name__)
 MAX_LEN = 2000
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 IC3_FEED_URL = "https://www.ic3.gov/PSA/rss"
 
 
@@ -53,6 +56,25 @@ def analyze_route():
     if not message:
         return jsonify(error="Please send a message or link."), 400
     return jsonify(analyze(message[:MAX_LEN]))
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def request_too_large(error):
+    app.logger.warning("Rejected oversized upload: %s", error)
+    return jsonify(error="The upload must be 5 MB or smaller."), 400
+
+
+@app.route("/analyze-pdf", methods=["POST", "OPTIONS"])
+def analyze_pdf_route():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    uploaded_file = request.files.get("file")
+    if uploaded_file is None:
+        return jsonify(error="Please select a PDF file."), 400
+    result = check_pdf(uploaded_file.read())
+    if "error" in result:
+        return jsonify(error=result["error"]), 400
+    return jsonify(result)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,13 @@ export type CheckResult = {
   source: 'server' | 'offline';
 };
 
+export type PdfAnalysis = MessageAnalysis & {
+  links_found: number;
+  pages: number;
+};
+
+type NativePdfFile = { uri: string; name: string; type: string };
+
 function isValid(data: any): data is MessageAnalysis {
   return (
     data &&
@@ -34,6 +41,18 @@ function isValid(data: any): data is MessageAnalysis {
     typeof data.risk === 'string' &&
     Array.isArray(data.reasons) &&
     typeof data.advice === 'string'
+  );
+}
+
+function isValidPdf(data: any): data is PdfAnalysis {
+  return (
+    data &&
+    typeof data.score === 'number' &&
+    ['High risk', 'Be cautious', 'Low signals'].includes(data.risk) &&
+    Array.isArray(data.reasons) &&
+    typeof data.advice === 'string' &&
+    typeof data.links_found === 'number' &&
+    typeof data.pages === 'number'
   );
 }
 
@@ -55,6 +74,49 @@ export async function checkMessageWithServer(message: string): Promise<CheckResu
     return { analysis: data, source: 'server' };
   } catch {
     return { analysis: analyzeMessage(message), source: 'offline' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// PDFs always go to the server for checking.
+export async function checkPdfWithServer(
+  file: File | NativePdfFile,
+): Promise<{ analysis: PdfAnalysis } | { error: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const formData = new FormData();
+
+  if ('uri' in file) {
+    const nativeFormData = formData as FormData & {
+      append(name: string, value: NativePdfFile): void;
+    };
+    nativeFormData.append('file', file);
+  } else {
+    formData.append('file', file, file.name);
+  }
+
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/analyze-pdf`, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return { error: typeof data.error === 'string' ? data.error : 'PDF check failed.' };
+    }
+    if (!isValidPdf(data)) {
+      return { error: 'The server returned an invalid PDF result.' };
+    }
+    return { analysis: data };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error && error.name === 'AbortError'
+          ? 'PDF check timed out. Please try again.'
+          : 'Could not reach the PhishGuard server to check this PDF.',
+    };
   } finally {
     clearTimeout(timer);
   }

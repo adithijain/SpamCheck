@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 
 import { BrandHeader, Card, Page, PageHeading, PrimaryButton, RiskBadge } from '@/components/spamcheck-ui';
 import { useAppLanguage } from '@/context/app-language';
 import { useAppTheme } from '@/context/app-theme';
 import { useScanHistory } from '@/context/scan-history';
-import { checkMessageWithServer } from '@/utils/api';
+import { checkMessageWithServer, checkPdfWithServer } from '@/utils/api';
 import type { MessageAnalysis } from '@/utils/message-analysis';
 
 const sampleMessage =
@@ -16,6 +17,9 @@ export default function CheckScreen() {
   const [analysis, setAnalysis] = useState<MessageAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [pdfName, setPdfName] = useState('');
+  const [pdfError, setPdfError] = useState('');
+  const [pdfInfo, setPdfInfo] = useState<{ pages: number; links_found: number } | null>(null);
   const { colors } = useAppTheme();
   const { t } = useAppLanguage();
   const { addScan } = useScanHistory();
@@ -23,12 +27,53 @@ export default function CheckScreen() {
   const checkMessage = async () => {
     const trimmed = message.trim();
     if (!trimmed || loading) return;
+    setPdfName('');
+    setPdfError('');
+    setPdfInfo(null);
     setLoading(true);
     try {
       const { analysis: result, source } = await checkMessageWithServer(trimmed);
       setAnalysis(result);
       setOffline(source === 'offline');
       addScan({ ...result, message: trimmed.slice(0, 100) });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const checkPdf = async () => {
+    if (loading) return;
+    setPdfError('');
+    setLoading(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const asset = result.assets[0];
+      setPdfName(asset.name);
+      setAnalysis(null);
+      setOffline(false);
+      setPdfInfo(null);
+      const file = asset.file ?? {
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType ?? 'application/pdf',
+      };
+      const response = await checkPdfWithServer(file);
+      if ('error' in response) {
+        setPdfError(response.error);
+        return;
+      }
+      setAnalysis(response.analysis);
+      setPdfInfo({
+        pages: response.analysis.pages,
+        links_found: response.analysis.links_found,
+      });
+    } catch (error) {
+      setPdfError(error instanceof Error ? error.message : 'Could not select the PDF.');
     } finally {
       setLoading(false);
     }
@@ -55,6 +100,7 @@ export default function CheckScreen() {
             setMessage(value);
             setAnalysis(null);
             setOffline(false);
+            setPdfInfo(null);
           }}
           placeholder={t('Paste the message or link here…')}
           placeholderTextColor={colors.muted}
@@ -72,6 +118,7 @@ export default function CheckScreen() {
             setMessage(sampleMessage);
             setAnalysis(null);
             setOffline(false);
+            setPdfInfo(null);
           }}
           style={({ pressed }) => [styles.sampleButton, pressed && { opacity: 0.65 }]}>
           <Text style={[styles.sampleText, { color: colors.primary }]}>{t('Try a sample message')}</Text>
@@ -81,6 +128,25 @@ export default function CheckScreen() {
           onPress={checkMessage}
           disabled={!message.trim() || loading}
         />
+        <Pressable
+          accessibilityRole="button"
+          onPress={checkPdf}
+          disabled={loading}
+          style={({ pressed }) => [
+            styles.pdfButton,
+            { borderColor: colors.border },
+            (pressed || loading) && { opacity: 0.65 },
+          ]}>
+          <Text style={[styles.pdfButtonText, { color: colors.primary }]}>
+            {loading ? t('Checking PDF…') : t('Check a PDF')}
+          </Text>
+        </Pressable>
+        {!!pdfName && (
+          <Text style={[styles.pdfFileName, { color: colors.muted }]}>
+            {t('Selected:')} {pdfName}
+          </Text>
+        )}
+        {!!pdfError && <Text style={[styles.pdfError, { color: colors.danger }]}>{t(pdfError)}</Text>}
         <Text style={[styles.privacyNote, { color: colors.muted }]}>
           {t('Your message is sent to the PhishGuard server only to calculate the risk score.')}
         </Text>
@@ -114,6 +180,11 @@ export default function CheckScreen() {
               ]}
             />
           </View>
+          {pdfInfo && (
+            <Text style={[styles.disclaimer, { color: colors.muted }]}>
+              {pdfInfo.pages} {t('pages')} · {pdfInfo.links_found} {t('links found')}
+            </Text>
+          )}
           <Text style={[styles.sectionLabel, { color: colors.text }]}>{t('What stood out')}</Text>
           {analysis.reasons.map((reason) => (
             <View key={reason} style={styles.reasonRow}>
@@ -153,6 +224,10 @@ const styles = StyleSheet.create({
   },
   sampleButton: { alignSelf: 'flex-start', paddingVertical: 4 },
   sampleText: { fontSize: 13, fontWeight: '700' },
+  pdfButton: { alignItems: 'center', borderWidth: 1, borderRadius: 14, paddingVertical: 12 },
+  pdfButtonText: { fontSize: 14, fontWeight: '700' },
+  pdfFileName: { fontSize: 12, textAlign: 'center' },
+  pdfError: { fontSize: 12, textAlign: 'center' },
   privacyNote: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
   resultCard: { gap: 14 },
   resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
